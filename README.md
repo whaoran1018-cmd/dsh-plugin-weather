@@ -192,7 +192,7 @@ Each call returns two blocks: a **human-readable summary** (localised, with leve
 | `latitude` / `longitude` | both | Explicit coordinates; take precedence over `location`. |
 | `units` | both | `metric` (°C / km/h / mm) or `imperial` (°F / mph / inch). |
 | `includeAirQuality` | both | Defaults to the plugin config (`true`). |
-| `days` | both | `0–16`. `get_weather` defaults to 3, `get_weather_forecast` to 5. |
+| `days` | both | `0–16`. `get_weather` defaults to 3, `get_weather_forecast` to 5. `0` = current conditions only (no daily rows). |
 | `includeHourly` | forecast | Hourly rows from now, capped at 48. |
 | `date` | forecast | `YYYY-MM-DD`. Returns that day's 24 hourly rows; auto-widens the window to 16 days when needed. |
 
@@ -269,10 +269,10 @@ dsh-plugin-weather/
 │   └── schemas.mjs    # print tool schemas as openai / anthropic / mcp / dsh
 ├── schema/            # generated: openai-tools.json, anthropic-tools.json
 ├── test/
-│   ├── selftest.mjs   # 213 checks: DSH contract + live data
+│   ├── selftest.mjs   # DSH contract (23 offline checks) + live data checks
 │   ├── mcp-test.mjs   # drives the MCP server over real stdio JSON-RPC
 │   ├── cli-test.mjs   # drives the CLI end to end
-│   └── i18n-test.mjs  # locale parity (+ 9-language rendering), 171 checks
+│   └── i18n-test.mjs  # locale parity (+ 9-language rendering); 157 offline / 177 live checks
 └── tools/
     ├── verify.ps1               # local install + verification helper
     ├── verify-schema-subset.mjs # runs DSH's REAL schema validator on our tools
@@ -298,7 +298,9 @@ value-table completeness and rendering for you.
    `additionalProperties`, `items`, `enum`, `const` plus the annotations `description`, `title`, `default`,
    `examples` are accepted, and `oneOf` needs ≥ 2 branches. `minimum` / `pattern` / `minLength` make the whole
    plugin row fail activation with `unsupported JSON schema: …`. `tools/verify-schema-subset.mjs` runs the real
-   validator, so this cannot regress silently. (MCP clients accept richer schemas — the shared subset simply
+   validator extracted from the installed DSH (`dsh-tools/lib/types/json-schema.js` since 0.2.2, an inline
+   `#region` before that), so this cannot regress silently — and it fails loudly, rather than skipping, when a
+   future DSH moves the validator again. (MCP clients accept richer schemas — the shared subset simply
    keeps one definition valid everywhere.)
 2. **Editing a host plugin's code does not hot-reload** in a running desktop profile (verified: a changed
    default stayed unchanged until the process reloaded, while pointing the patch at a new URL took effect

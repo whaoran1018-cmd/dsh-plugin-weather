@@ -14,9 +14,10 @@
  * `unsupported JSON schema: …`, which is easy to miss locally.
  *
  * The script extracts the json-schema region straight out of the installed
- * `@deepseek-ai/dsh-tools/lib/index.js` inside app.asar and runs it, so the
- * verdict matches what the host does at startup. When no DSH install can be
- * found (plain CI checkout, another OS), it skips unless --strict is given.
+ * `@deepseek-ai/dsh-tools` package inside app.asar — its own module since DSH
+ * 0.2.2, region markers in the bundle before that — and runs it, so the verdict
+ * matches what the host does at startup. When no DSH install can be found
+ * (plain CI checkout, another OS), it skips unless --strict is given.
  */
 import { readFileSync, writeFileSync, mkdtempSync, existsSync } from 'node:fs'
 import { tmpdir, homedir } from 'node:os'
@@ -61,19 +62,9 @@ function extractFromAsar(file, innerPath, outPath) {
 }
 
 const workdir = mkdtempSync(join(tmpdir(), 'dsh-weather-verify-'))
-const full = extractFromAsar(
-  asarPath,
-  'dsh/node_modules/@deepseek-ai/dsh-tools/lib/index.js',
-  join(workdir, 'dsh-tools-index.js'),
-)
 
-// Take only the json-schema region (self-contained) and stub its outer imports.
-const lines = full.split('\n')
-const start = lines.findIndex((line) => line.includes('#region lib/types/json-schema.js'))
-const end = lines.findIndex((line, index) => index > start && line.trim() === '//#endregion')
-if (start < 0 || end < 0) throw new Error('未能在 dsh-tools 中找到 json-schema 区域')
-
-const stubs = `
+/** Stubs for the two host modules the extracted validator imports. */
+const STUBS = `
 class HarnessError extends Error {
   constructor(message, code) { super(message); this.code = code; this.name = 'HarnessError' }
 }
@@ -88,17 +79,54 @@ const isJsonValue = (value) => {
   }
   try { return walk(value) } catch { return false }
 }
-const deepFreeze = (value) => value
-const snapshotJsonValue = (value) => value
 `
-const validatorPath = join(workdir, 'real-validator.mjs')
-writeFileSync(
-  validatorPath,
-  `${stubs}\n${lines.slice(start, end).join('\n')}\nexport { assertSupportedJsonSchema }\n`,
-  'utf8',
-)
 
-const { assertSupportedJsonSchema } = await import(pathToFileURL(validatorPath).href)
+/**
+ * DSH >= 0.2.2 ships the validator as its own module
+ * (`dsh-tools/lib/types/json-schema.js`); older builds inline it into the dsh-tools
+ * bundle between `#region` markers. Support both shapes so a DSH upgrade cannot
+ * silently turn this check off.
+ */
+async function loadValidator() {
+  const standalone = 'dsh/node_modules/@deepseek-ai/dsh-tools/lib/types/json-schema.js'
+  try {
+    const source = extractFromAsar(asarPath, standalone, join(workdir, 'json-schema.js'))
+    const body = source.replace(/^import .*$/gm, '')
+    const modulePath = join(workdir, 'real-validator.mjs')
+    writeFileSync(modulePath, `${STUBS}\n${body}\n`, 'utf8')
+    return { module: await import(pathToFileURL(modulePath).href), source: standalone }
+  } catch {
+    /* fall through to the pre-0.2.2 layout */
+  }
+
+  const full = extractFromAsar(
+    asarPath,
+    'dsh/node_modules/@deepseek-ai/dsh-tools/lib/index.js',
+    join(workdir, 'dsh-tools-index.js'),
+  )
+  const lines = full.split('\n')
+  const start = lines.findIndex((line) => line.includes('#region lib/types/json-schema.js'))
+  const end = lines.findIndex((line, index) => index > start && line.trim() === '//#endregion')
+  if (start < 0 || end < 0) {
+    throw new Error(
+      `无法从 ${asarPath} 提取 JSON Schema 校验器（既没有 ${standalone}，也没有旧的 #region 标记）。` +
+        ' 请按当前 DSH 版本更新本脚本。',
+    )
+  }
+  const validatorPath = join(workdir, 'real-validator.mjs')
+  writeFileSync(
+    validatorPath,
+    `${STUBS}\n${lines.slice(start, end).join('\n')}\nexport { assertSupportedJsonSchema }\n`,
+    'utf8',
+  )
+  return {
+    module: await import(pathToFileURL(validatorPath).href),
+    source: 'dsh-tools/lib/index.js (#region lib/types/json-schema.js)',
+  }
+}
+
+const { module: validatorModule, source: validatorSource } = await loadValidator()
+const { assertSupportedJsonSchema } = validatorModule
 const entry = join(resolve(fileURLToPath(new URL('..', import.meta.url))), 'lib', 'index.js')
 const plugin = await import(pathToFileURL(entry).href)
 
@@ -126,6 +154,6 @@ for (const tool of registered) {
 console.log(
   failed
     ? `\n=== 失败 ${failed} 项（宿主会拒绝激活）===`
-    : `\n=== 全部通过 DSH 真实校验器（${asarPath}） ===`,
+    : `\n=== 全部通过 DSH 真实校验器（${asarPath} · ${validatorSource}） ===`,
 )
 process.exit(failed ? 1 : 0)

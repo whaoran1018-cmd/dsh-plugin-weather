@@ -16,7 +16,7 @@
 
 | 工具 | 用途 | 主要参数 |
 | --- | --- | --- |
-| `get_weather` | 实时实况 + 空气质量，**默认再给今天 + 未来两天**的逐日 | `location`（城市名或 `"纬度,经度"`）、`latitude`/`longitude`、`units`、`days`(0–16，默认 3)、`includeAirQuality` |
+| `get_weather` | 实时实况 + 空气质量，**默认再给今天 + 未来两天**的逐日 | `location`（城市名或 `"纬度,经度"`）、`latitude`/`longitude`、`units`、`days`(0–16，默认 3；`0` = 只看当前、无逐日)、`includeAirQuality` |
 | `get_weather_forecast` | 1–16 天逐日预报；可要逐时（从此刻起 48 小时），也可只要某一天的 24 小时 | 同上 + `days`(1–16，默认 5)、`includeHourly`、`date`(YYYY-MM-DD) |
 
 逐日每行都带：日期/星期、天气现象、最低~最高气温、体感温度区间、降水概率与雨量、紫外线最大值与等级、
@@ -96,7 +96,7 @@ npm i -g github:whaoran1018-cmd/dsh-plugin-weather   # 让 dsh-weather / dsh-wea
 ├── package.json                    # dsh.bundle.patch → cordis.patch.yml
 ├── cordis.patch.yml                # 插入一行：id=weather, name=dsh-plugin-weather（用包名，可移植）
 ├── lib/                            # 宿主半边：index.js / tools.js / service.js / openmeteo.js / wttr.js / geo.js / http.js / codes.js / format.js / config.js
-├── test/selftest.mjs               # 离线契约 + 联网真数据自测（199 项）
+├── test/selftest.mjs               # 离线契约（23 项）+ 联网真数据自测
 ├── tools/
 │   ├── verify.ps1                  # 校验装载状态 / 依赖链接 / 重新链接
 │   └── verify-schema-subset.mjs    # 用 app.asar 里 DSH 真实校验器复核工具 schema
@@ -177,20 +177,21 @@ npm i -g github:whaoran1018-cmd/dsh-plugin-weather   # 让 dsh-weather / dsh-wea
 cd D:\linelink\dsh-plugin-weather        # 或任何 clone 下来的位置
 npm install                              # 唯一依赖：@deepseek-ai/schemastery
 node test/selftest.mjs --offline         # 离线契约自测（不联网，CI 用这条）
-node test/selftest.mjs                   # 再加联网真数据（199 项）
+node test/selftest.mjs                   # 再加联网真数据（离线 23 项 + 联网用例）
 node tools/verify-schema-subset.mjs      # 用 app.asar 里 DSH 真实校验器复核工具 schema
 powershell -File tools/verify.ps1 -ProfileDir $env:DSH_PROFILE_DIR   # 装载状态 + 依赖链接
 ```
 
 `selftest.mjs` 内置了 DSH 工具 schema 子集的复刻校验；`verify-schema-subset.mjs` 更进一步，直接从
-安装目录的 `app.asar` 里解出 `@deepseek-ai/dsh-tools` 的 json-schema 区域，用**宿主真正会跑的校验器**
-复核本插件的 `parameters` 与 `output.schema`。
+安装目录的 `app.asar` 里解出 DSH 实际使用的 JSON Schema 校验器（0.2.2 起为
+`dsh-tools/lib/types/json-schema.js`，更早版本是 `lib/index.js` 里的内联区域），用**宿主真正会跑的校验器**
+复核本插件的 `parameters` 与 `output.schema`；两者都找不到时会明确报错而不是静默跳过。
 
 验证记录（2026-10-04 ~ 10-05，本机）：
 
 | 项目 | 结果 |
 | --- | --- |
-| `node test/selftest.mjs` | 199 通过 / 0 失败（含默认 3 天、指定日逐时、越窗自动扩到 16 天等新用例） |
+| `node test/selftest.mjs` | 离线 23 通过 / 0 失败；联网另计（含默认 3 天、指定日逐时、越窗自动扩到 16 天等新用例） |
 | `node tools/verify-schema-subset.mjs` | 4/4 通过真实校验器 |
 | 宿主内实测 `get_weather`（上海 / 雅加达） | 成功，字段齐全（含紫外线 0（低）、日出日落、US AQI 72 / 183） |
 | 宿主内实测 `get_weather_forecast`（雅加达 6 天 / 上海 7 天） | 成功，逐日 + 空气质量 |

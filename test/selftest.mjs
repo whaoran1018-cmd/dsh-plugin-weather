@@ -14,6 +14,7 @@
  */
 import { apply, inject, name as pluginName, Config } from '../lib/index.js'
 import { resolveConfig } from '../lib/config.js'
+import { loadTools } from '../lib/harness.js'
 
 const OFFLINE = process.argv.includes('--offline') || process.env.WEATHER_TEST_OFFLINE === '1'
 
@@ -50,6 +51,22 @@ check(
   JSON.stringify(configDefaults),
 )
 check('apply 是函数', typeof apply === 'function')
+
+// A bad env value must degrade to the default, never abort CLI/MCP startup.
+const envBefore = { WEATHER_LANG: process.env.WEATHER_LANG, WEATHER_UNITS: process.env.WEATHER_UNITS }
+process.env.WEATHER_LANG = 'klingon'
+process.env.WEATHER_UNITS = 'bogus'
+try {
+  const envTools = loadTools()
+  check('非法环境变量回退默认（不崩溃）', envTools.length === 2, `registered ${envTools.length}`)
+} catch (error) {
+  check('非法环境变量回退默认（不崩溃）', false, error?.message ?? String(error))
+} finally {
+  for (const [key, value] of Object.entries(envBefore)) {
+    if (value === undefined) delete process.env[key]
+    else process.env[key] = value
+  }
+}
 
 const registered = []
 const mockCtx = { tools: { register: (definition) => (registered.push(definition), () => {}) } }
@@ -255,7 +272,8 @@ try {
   console.log('\n-- B3. 直接坐标：31.23,121.47 --')
   const coords = await getWeather.execute({ latitude: 31.23, longitude: 121.47, days: 0 }, exec)
   assertCurrent('坐标', coords)
-  check('坐标: days=0 只给今天', coords?.daily?.length === 1, String(coords?.daily?.length))
+  check('坐标: days=0 只给当前', coords?.daily?.length === 0, String(coords?.daily?.length))
+  check('坐标: days=0 摘要不含逐日段', !/逐日|Daily forecast|Tagesvorhersage|Prévisions/.test(String(coords?.summary ?? '')))
 
   console.log('\n-- B4. 英制单位：New York + imperial --')
   const ny = await getWeather.execute({ location: 'New York', units: 'imperial', days: 1 }, exec)

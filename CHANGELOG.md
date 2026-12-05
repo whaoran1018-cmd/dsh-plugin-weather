@@ -4,6 +4,31 @@ All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.2] - 2026-12-05
+
+### Fixed
+- `days: 0` now really means "current conditions only". It used to return one daily row and a forecast section
+  while the tool description, README and CLI docs all promised current-only.
+- The wttr.in fallback ignored both the requested units and the requested window: imperial requests still got
+  millimetres of precipitation (while `unitLabels` said `inch`), the daily block was always wttr.in's three days
+  whatever `days` asked for, and `includeHourly` silently produced nothing. It now converts temperature and
+  precipitation, honours `days` up to wttr.in's three, and the fallback note says there are no hourly rows and
+  no air quality.
+- The attribution footer wrapped every language in CJK full-width parentheses `（…）`. It is now a localized
+  `row.attribution` template — `(…)` for Latin languages, `（…）` for zh/ja.
+- An invalid `WEATHER_UNITS` / `WEATHER_LANG` value crashed the CLI and the MCP server at startup with a
+  schemastery `ValidationError`; invalid environment values now fall back to the defaults.
+- The bundled `user-agent` still advertised `dsh-plugin-weather/0.3.0`; it is read from `package.json` now.
+
+### Changed
+- Air quality is fetched concurrently with the forecast instead of as a second serial request, cutting roughly
+  1.5–2.5 s from every call that includes air quality.
+- `tools/verify-schema-subset.mjs` extracts the validator from the module DSH actually ships it in
+  (`dsh-tools/lib/types/json-schema.js` since 0.2.2) and still supports the older inline `#region` layout.
+  It now fails with an explicit message when a future DSH moves the validator, instead of the previous silent
+  false-negative.
+- README / README.zh-CN test counts refreshed (offline vs live) and the `days: 0` semantics documented.
+
 ## [0.4.1] - 2026-10-05
 
 ### Fixed
